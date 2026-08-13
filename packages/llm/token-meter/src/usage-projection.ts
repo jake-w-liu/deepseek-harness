@@ -99,10 +99,12 @@ interface ContextPressureState {
  *
  * Usage chunks provide an early sample that survives a later request failure;
  * an assistant message provides the final sample for the same turn/step. A
- * repeated sample replaces that step's earlier value instead of double
- * counting it. The single `last` slot relies on the session-log invariant
- * that usage reports for one turn/step are adjacent: once a later step begins,
- * a legal log never reports usage for an earlier step again.
+ * final message replaces that step's earlier CHUNK instead of double counting
+ * it, while two chunks in one (turn, step) are two distinct retry attempts —
+ * each a separately billed provider request — so chunks accumulate. The single
+ * `last` slot relies on the session-log invariant that usage reports for one
+ * turn/step are adjacent: once a later step begins, a legal log never reports
+ * usage for an earlier step again.
  */
 export const tokenUsageProjectionDefinition:
 ProjectionDefinition<'tokenUsage', TokenUsageState> = {
@@ -113,11 +115,14 @@ ProjectionDefinition<'tokenUsage', TokenUsageState> = {
     let turn: number
     let step: number
     let usage: TokenUsage
+    let isChunk: boolean
     if (event.type === 'assistant/chunk' && event.data.chunk.type === 'usage') {
       ;({ turn, step } = event.data)
       usage = event.data.chunk.usage
+      isChunk = true
     } else if (event.type === 'assistant/message' && event.data.usage !== undefined) {
       ;({ turn, step, usage } = event.data)
+      isChunk = false
     } else {
       return state
     }
@@ -128,6 +133,12 @@ ProjectionDefinition<'tokenUsage', TokenUsageState> = {
       && state.last.step === step
       ? state.last.buckets
       : undefined
+    if (isChunk) {
+      // A usage chunk is one provider request's billing; two chunks in one
+      // (turn, step) are two distinct retry attempts, each billed separately.
+      // Accumulate chunks rather than replacing the previous attempt's sample.
+      return { totals: addReplacing(state.totals, undefined, buckets), last: { turn, step, buckets } }
+    }
     if (previous !== undefined && bucketsEqual(previous, buckets)) return state
 
     return {

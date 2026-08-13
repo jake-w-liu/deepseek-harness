@@ -153,6 +153,18 @@ function completeStdout(toolName: string, stdout: SubprocessOutputRead, rawOutpu
   )
 }
 
+/**
+ * Whether ripgrep's raw stdout carries an actual result (as opposed to only a
+ * JSON summary record or an empty stream). Distinguishes a partial-results
+ * exit 2 (a permission-denied sub-entry alongside real matches/paths) from a
+ * failed search that produced nothing usable.
+ */
+function hasSearchResults(toolName: string, stdout: string): boolean {
+  if (toolName === 'grep') return stdout.includes('"type":"match"')
+  // glob --files prints one path per line; a whitespace-only stream has none.
+  return stdout.trim().length > 0
+}
+
 let rgPathPromise: Promise<string> | undefined
 
 /**
@@ -189,8 +201,11 @@ export function resolveRgPath(): Promise<string> {
  * spill path, and truncated stdout fails as `SEARCH_RAW_OUTPUT_OVERFLOW`.
  *
  * Exit semantics are tool-owned: exit 0 is success with results, exit 1 is
- * success with zero results (`noMatches`), anything else throws a
- * {@link SearchError} (abort/timeout → `SEARCH_ABORTED`, invalid pattern →
+ * success with zero results (`noMatches`), exit 2 with actual results is
+ * success with partial results (ripgrep hit an unreadable sub-entry but
+ * returned complete output for the readable files). Exit 2 with no actual
+ * result and any other nonzero exit throws a {@link SearchError}
+ * (abort/timeout → `SEARCH_ABORTED`, invalid pattern →
  * `SEARCH_INVALID_PATTERN`, the rest → `SEARCH_FAILED` /
  * `SEARCH_RAW_OUTPUT_OVERFLOW`). Both launch-time failure domains are
  * classified: a synchronous throw at spawn CREATION (a NUL in argv, an abort
@@ -267,10 +282,17 @@ export async function runRipgrep(
   if (outcome.signal !== null || outcome.exitCode === null) {
     throw new SearchError(`${toolName} search command was killed by signal ${outcome.signal ?? '(unknown)'}`, 'SEARCH_FAILED')
   }
-  if (outcome.exitCode !== 0 && outcome.exitCode !== 1) {
+  const text = completeStdout(toolName, stdout, rawOutputMaxBytes)
+  // ripgrep exits 2 when it hit ANY error while walking the tree — a single
+  // permission-denied sub-entry is enough — while still printing complete
+  // results for every readable file. Preserve those results instead of
+  // discarding the whole search. An output with no actual result (grep's
+  // JSON summary alone, or an empty glob listing) still classifies through
+  // the failure path below.
+  const partialResults = outcome.exitCode === 2 && hasSearchResults(toolName, text)
+  if (!partialResults && outcome.exitCode !== 0 && outcome.exitCode !== 1) {
     throw classifyRunFailure(toolName, outcome.exitCode, stderr.text, stderr.lossy)
   }
-  const text = completeStdout(toolName, stdout, rawOutputMaxBytes)
   return { stdout: text, noMatches: outcome.exitCode === 1, workdir }
 }
 

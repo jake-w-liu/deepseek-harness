@@ -147,6 +147,33 @@ describe('tokenUsage session projection', () => {
     })
   })
 
+  it('accumulates two usage chunks in one step as two distinct retry attempts', async () => {
+    const { ctx, session } = await harness()
+    startStep(session, 1, 1)
+    // Attempt 1 reaches a usage chunk then fails (no final message); attempt 2
+    // retries the same turn/step with its own chunk and final message.
+    usageChunk(session, { inputTokens: 10, outputTokens: 2, cacheReadTokens: 1 }, 1, 1)
+    const source = usageChunk(session, {
+      inputTokens: 14,
+      outputTokens: 5,
+      cacheReadTokens: 2,
+      cacheWriteTokens: 1,
+    }, 1, 1)
+    finalUsage(session, {
+      inputTokens: 14,
+      outputTokens: 5,
+      cacheReadTokens: 2,
+      cacheWriteTokens: 1,
+    }, 1, 1, [source])
+
+    expect(projected(ctx, session)).toEqual({
+      uncachedInputTokens: 24,
+      outputTokens: 7,
+      cacheReadTokens: 3,
+      cacheWriteTokens: 1,
+    })
+  })
+
   it('accumulates disjoint buckets across steps without adding reasoning twice', async () => {
     const { ctx, session } = await harness()
     startStep(session, 1, 1)

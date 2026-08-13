@@ -189,7 +189,19 @@ export class ReactLoopAgent implements Agent {
       step: 0,
       wakeRequested: false,
     })
-    this.loopCtx.agents.withInitiator(this, () => this.kick()).then(driver.resolve, driver.reject)
+    let kick: Promise<void>
+    try {
+      kick = this.loopCtx.agents.withInitiator(this, () => this.kick())
+    } catch (_error) {
+      // The initiator scope is closing/disposed: no driver can start. Roll the
+      // phase back and settle activityDone so disposal reaches quiescence
+      // instead of hanging on a never-settling boundary; the wake is dropped
+      // because teardown owns this agent now.
+      this.setPhase({ kind: 'idle', lastTurn: this.phase.lastTurn })
+      driver.resolve()
+      return
+    }
+    kick.then(driver.resolve, driver.reject)
   }
 
   async whenIdle(): Promise<void> {

@@ -109,7 +109,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function workspaceInstructionChanges(source: { changes: unknown[] }): AgentInstructionChange[] {
+export function workspaceInstructionChanges(source: { changes: unknown[] }): AgentInstructionChange[] {
   const changes: AgentInstructionChange[] = []
   for (const value of source.changes) {
     if (!isRecord(value)) continue

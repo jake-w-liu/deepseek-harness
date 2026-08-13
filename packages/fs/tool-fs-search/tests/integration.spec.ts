@@ -11,7 +11,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -156,6 +156,21 @@ describe('search tools over the real subprocess service + the packaged rg', () =
       const result = await call('grep', { pattern: 'x', path: 'no-such-dir' })
       expect(result.isError).toBe(true)
       expect(result.error).toMatchObject({ info: { code: 'SEARCH_FAILED' } })
+    })
+
+    it('returns matches despite an unreadable sub-entry (ripgrep exit 2)', async () => {
+      const root = join(dir, 'partial')
+      await mkdir(join(root, 'blocked'), { recursive: true })
+      await writeFile(join(root, 'ok.txt'), 'needle here\n')
+      await writeFile(join(root, 'blocked', 'secret.txt'), 'needle secret\n')
+      await chmod(join(root, 'blocked'), 0o000)
+      try {
+        const result = await call('grep', { pattern: 'needle', path: 'partial' }, agent())
+        expect(result.isError).toBe(false)
+        expect(text(result)).toContain('ok.txt')
+      } finally {
+        await chmod(join(root, 'blocked'), 0o755)
+      }
     })
   })
 

@@ -92,6 +92,24 @@ function privateSpillDir(): string {
 }
 
 /**
+ * Align `end` down to a UTF-8 character boundary within `[start, end]`, so a
+ * byte slice never ends inside a multibyte code point. Returns the aligned
+ * offset (equal to `end` when it already ends on a boundary); a trailing
+ * incomplete sequence is left out and its bytes remain for the next read.
+ */
+function utf8TailBoundary(buffer: Buffer, start: number, end: number): number {
+  let lead = end
+  // Continuation bytes are 0b10xxxxxx; a code point spans at most 4 bytes.
+  while (lead > start && ((buffer[lead - 1] as number) & 0xc0) === 0x80 && end - lead < 3) lead -= 1
+  if (lead <= start) return lead
+  const byte = buffer[lead - 1] as number
+  const width = byte < 0x80 ? 1 : byte < 0xe0 ? 2 : byte < 0xf0 ? 3 : byte < 0xf8 ? 4 : 0
+  // width 0 is a stray continuation / invalid lead: leave it to the decoder.
+  if (width === 0) return end
+  return end - lead + 1 >= width ? end : lead - 1
+}
+
+/**
  * Collects one stream with a bounded in-memory tail. With a spill cap, on
  * first overflow a spill file is created and every chunk (including those
  * already collected) is appended there while the full stream remains within
@@ -208,10 +226,19 @@ export class OutputCollector {
     const windowStart = this.total - this.bytes
     const buffer = Buffer.concat(this.chunks)
     const lossy = fromByte < windowStart
-    const slice = lossy ? buffer : buffer.subarray(fromByte - windowStart)
+    let start = lossy ? 0 : fromByte - windowStart
+    let end = buffer.length
+    // Align both edges to UTF-8 character boundaries: a whole-stream byte
+    // offset can split a multibyte code point, and decoding either half in
+    // isolation would emit U+FFFD replacement characters. A trailing
+    // incomplete sequence is held back for the next read (its bytes stay in
+    // the retained window), so concatenated deltas reproduce the stream text.
+    while (start > 0 && ((buffer[start] as number) & 0xc0) === 0x80) start -= 1
+    end = utf8TailBoundary(buffer, start, end)
+    const slice = buffer.subarray(start, end)
     return {
       text: slice.toString('utf8'),
-      nextOffset: this.total,
+      nextOffset: windowStart + end,
       lossy,
       ...this.spillFile !== undefined ? { spillPath: this.spillFile } : {},
     }

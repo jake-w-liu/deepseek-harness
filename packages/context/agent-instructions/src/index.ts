@@ -23,6 +23,7 @@ import {
   name,
   reconcileInstructionContext,
   workspaceContextMessage,
+  workspaceInstructionChanges,
   type InstructionVersionCache,
   type AgentInstructionSource,
 } from './state.ts'
@@ -162,8 +163,15 @@ export function apply(ctx: Context, config: Config): void {
         const baselineContent = workspaceContextMessage(instructions.rendered.text).content
         content.push(...baselineContent)
         const replacementScopes = new Set(baseline.changes.keys())
+        // A baseline source is durable (replayed) metadata: tolerate a
+        // malformed `changes` exactly like the non-baseline path does, so a
+        // foreign/tampered log cannot crash the pre-step with a `.flatMap`
+        // on a non-array.
+        const visibleBaselineChanges = visibleBaseline !== undefined && Array.isArray(visibleBaseline.changes)
+          ? workspaceInstructionChanges(visibleBaseline)
+          : []
         const replacementRemovals = replacePreviousBaseline
-          ? visibleBaseline.changes.flatMap(change => (
+          ? visibleBaselineChanges.flatMap(change => (
             change.action === 'remove' || replacementScopes.has(change.scope)
               ? []
               : [{ action: 'remove' as const, scope: change.scope, path: change.path }]

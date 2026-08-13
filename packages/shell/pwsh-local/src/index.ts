@@ -115,8 +115,10 @@ export function assertServiceablePwshConfig(config: Config): void {
   assertPositiveFinite('maxOutputBytes', resolved.maxOutputBytes)
   assertPositiveFinite('maxSpillBytes', resolved.maxSpillBytes)
   assertPositiveFinite('graceMs', resolved.graceMs)
-  if (resolved.graceMs > MAX_TIMER_DELAY_MS) {
-    throw new Error(`pwsh-local: graceMs must be no greater than ${MAX_TIMER_DELAY_MS}`)
+  for (const name of ['graceMs', 'timeoutMs', 'maxTimeoutMs'] as const) {
+    if (resolved[name] > MAX_TIMER_DELAY_MS) {
+      throw new Error(`pwsh-local: ${name} must be no greater than ${MAX_TIMER_DELAY_MS}`)
+    }
   }
 }
 

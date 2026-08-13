@@ -276,15 +276,15 @@ export class WorkerRun implements WorkflowRun {
         this.post(HostToWorkerType.Go, {})
         break
       case WorkerToHostType.Phase:
-        // Post-cancel narration is suppressed host-side: worker-side the
-        // hooks throw once the cancel message is PROCESSED, but narration
-        // already in flight (or emitted while the cancel crossed the
-        // boundary) must not reach observers — nothing is emitted after
-        // cancel() returns.
-        if (this.cancelReason === undefined) this.observer.phase(message.title)
+        // Post-cancel and post-Result narration is suppressed host-side:
+        // worker-side the hooks throw once the cancel message is PROCESSED,
+        // but narration already in flight (or emitted while a terminal
+        // boundary crossed the thread) must not reach observers — nothing is
+        // emitted after cancel() returns or the run settles.
+        if (this.cancelReason === undefined && !this.terminalClaimed) this.observer.phase(message.title)
         break
       case WorkerToHostType.Log:
-        if (this.cancelReason === undefined) this.observer.log(message.message)
+        if (this.cancelReason === undefined && !this.terminalClaimed) this.observer.log(message.message)
         break
       case WorkerToHostType.AgentStart:
         this.liveAgents.set(message.info.seq, message.info)
@@ -500,6 +500,10 @@ export class WorkerRun implements WorkflowRun {
     // workflow becomes externally settled. Cleanup remains independently
     // tracked by childQuiescence and the holder's dispose().
     this.reapChildren('workflow settled')
+    // End every started-but-unpaired agent BEFORE workflow/end so the run's
+    // terminal event never names a still-live member (the invariant requires
+    // each agent-start to be paired by an agent-end before workflow/end).
+    this.endStrandedAgents()
     if (!cancellationWasRequested) {
       this.settleResult(result)
       return
@@ -569,11 +573,11 @@ export class WorkerRun implements WorkflowRun {
    * settlement racing the force-settle loses to that already-started external
    * cancellation. The atomic terminal boundaries in {@link onResult} and
    * {@link onWorkerDeath} deliberately exclude teardown callbacks as contenders.
-   * Called where the worker can no longer speak (the grace force-settle,
-   * worker death, physical exit). When grace/death is the terminal source it
-   * runs before settleResult, so already-known pairs precede `workflow/end`;
-   * after an earlier Result, exit cleanup may close a survivor afterward.
-   * The ledger preserves exactly-once pairing in both orders.
+   * Called wherever a run settles with the worker unable to pair its own
+   * ends first (the first-worker Result, the grace force-settle, worker
+   * death, physical exit). It runs before settleResult so already-known pairs
+   * precede `workflow/end`; a later worker report for a synthesized end is
+   * dropped by {@link endAgent}'s exactly-once gate.
    */
   private endStrandedAgents(): void {
     for (const info of [...this.liveAgents.values()]) {

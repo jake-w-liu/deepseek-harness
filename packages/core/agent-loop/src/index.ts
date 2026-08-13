@@ -566,6 +566,10 @@ export class AgentLoop extends Service implements AgentFactory {
           // session-start extension point), so only the liveness recheck is owed.
           emitAgentEvent(loopCtx, agent, 'agent/session-start', { source })
           assertLive()
+          // Creation-only cancellation ends once the handle is visible: the
+          // caller's signal no longer aborts this live agent (and must not
+          // keep a listener retained until dispose).
+          callerSignal?.removeEventListener('abort', onCallerAbort)
           return { agent, dispose }
         },
         dispose,

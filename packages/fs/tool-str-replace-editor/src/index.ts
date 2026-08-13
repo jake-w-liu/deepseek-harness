@@ -249,6 +249,11 @@ async function createFile(
   if (await ctx.fs.stat(target, exec.signal) !== undefined) {
     throw new Error(`File already exists at: ${target.displayPath}. Cannot overwrite files using command \`create\`.`)
   }
+  // Record the authoritative absence before the write-intent waterfall, so an
+  // observation policy holding a stale "present" (from an earlier view of a
+  // file since deleted externally) downgrades the intent to createIfAbsent
+  // instead of a replaceIfVersion that would fail with FS_STALE_VERSION.
+  ctx.emit('fs/observed', target, { kind: 'absent' }, exec)
   const intent = await ctx.waterfall(
     'fs/write-intent',
     target,

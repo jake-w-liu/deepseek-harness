@@ -1,6 +1,7 @@
 /** Validated configuration for the local PTY backend. */
 
 import z from '@deepseek-ai/schemastery'
+import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 
 /** Public plugin configuration. */
 export interface Config {
@@ -58,6 +59,16 @@ export const Config: z<Config> = z.object({
   disposeGraceMs: z.number().default(3_000),
 })
 
+/** Timer-valued fields that must fit one Node setTimeout delay. */
+const TIMER_BOUND_FIELDS = [
+  'pollIntervalMs',
+  'exactProbeAfterMs',
+  'idleSilenceMs',
+  'handoffGraceMs',
+  'timeoutMs',
+  'disposeGraceMs',
+] as const
+
 /**
  * Assert every numeric config field is a positive safe integer and bounds compose.
  * @param config - Schemastery-resolved plugin configuration.
@@ -70,6 +81,14 @@ export function validateConfig(config: Config): asserts config is ResolvedConfig
   for (const [name, value] of Object.entries(resolved)) {
     if (typeof value === 'number' && (!Number.isSafeInteger(value) || value <= 0)) {
       throw new Error(`terminal-bash: ${name} must be a positive safe integer`)
+    }
+  }
+  // Timer fields reach setTimeout (or spawn grace timers); Node clamps a
+  // delay above its 32-bit range to 1 ms, so refuse those values here instead
+  // of silently settling every send/teardown timeout immediately.
+  for (const name of TIMER_BOUND_FIELDS) {
+    if (resolved[name] > MAX_TIMER_DELAY_MS) {
+      throw new Error(`terminal-bash: ${name} must be no greater than ${MAX_TIMER_DELAY_MS}`)
     }
   }
   if (resolved.maxReadBytes > resolved.scrollbackMaxBytes) {

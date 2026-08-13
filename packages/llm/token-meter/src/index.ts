@@ -235,7 +235,12 @@ export class TokenMeter extends Service {
           event,
           eventTokens,
         )
-        const anchorSurfaceTokens = stepStart.surfaceTokens + providerAssistantTokens
+        // The provider sample's inputTokens covers this step's user messages
+        // (appended between step/start and the request), so the anchor must
+        // start from the CURRENT surface — which already includes them — not
+        // from step/start. Otherwise those messages fall into the surface
+        // delta AND sit inside inputTokens, double-counting them.
+        const anchorSurfaceTokens = state.surfaceTokens + providerAssistantTokens
         const providerTokens = usageTokens(event.data.usage)
         const estimatedAnchorTokens = estimateHeader(nextHeader) + anchorSurfaceTokens
         nextAnchor = {

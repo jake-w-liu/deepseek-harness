@@ -73,6 +73,10 @@ describe('LocalBashExecutor.run', () => {
     await expect(setup({ graceMs: 0 })).rejects.toThrow(/graceMs/)
     await expect(setup({ graceMs: MAX_TIMER_DELAY_MS + 1 }))
       .rejects.toThrow(`graceMs must be no greater than ${MAX_TIMER_DELAY_MS}`)
+    await expect(setup({ timeoutMs: MAX_TIMER_DELAY_MS + 1 }))
+      .rejects.toThrow(`timeoutMs must be no greater than ${MAX_TIMER_DELAY_MS}`)
+    await expect(setup({ maxTimeoutMs: MAX_TIMER_DELAY_MS + 1 }))
+      .rejects.toThrow(`maxTimeoutMs must be no greater than ${MAX_TIMER_DELAY_MS}`)
 
     const { bash } = await setup()
     expect(() => bash.resolve({ command: 'true', timeoutMs: Number.NaN })).toThrow(/request\.timeoutMs/)

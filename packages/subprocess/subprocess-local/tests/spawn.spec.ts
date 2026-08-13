@@ -474,6 +474,19 @@ describe('OutputCollector', () => {
     expect(third.spillPath).toBeDefined()
   })
 
+  it('readFrom never splits a multibyte code point across reads', () => {
+    const collector = new OutputCollector(100, 1000, 'utf8', spillDir)
+    const whole = Buffer.from('汉字输出')
+    // 汉 is 3 bytes; cut 1 byte into 字 so the first read ends mid-code-point.
+    collector.push(whole.subarray(0, 4))
+    const first = collector.readFrom(0)
+    collector.push(whole.subarray(4))
+    const second = collector.readFrom(first.nextOffset)
+    expect(first.text + second.text).toBe('汉字输出')
+    expect(first.lossy).toBe(false)
+    expect(second.lossy).toBe(false)
+  })
+
   it('contains close failures and drops the spill path', () => {
     const collector = new OutputCollector(4, 100, 'closefail', spillDir)
     collector.push(Buffer.from('aaaa'))

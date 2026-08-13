@@ -56,13 +56,13 @@ export type WireMessage =
   | WireToolMessage
 
 /**
- * Assistant-role history message. The harness replays `content: ""` (never
- * null) on tool-call-only turns — some gateways reject null — and sends null
- * only when the turn carried neither text nor tool calls.
+ * Assistant-role history message. `content` is always a non-null string:
+ * text-less turns (tool-call-only or reasoning-only) replay `""`, never
+ * `null`, because some gateways reject null content outright.
  */
 export interface WireAssistantMessage {
   role: 'assistant'
-  content: string | null
+  content: string
   /**
    * CoT passback. REQUIRED on assistant turns that carried tool calls
    * (thinking mode); ignored on tool-call-free turns (we omit it there to
